@@ -99,7 +99,7 @@ test('seeds are valid and fixtures are labelled', () => {
   const seeds = M.seedCompetitions(new Date());
   assert.ok(seeds.length >= 3);
   assert.ok(seeds.every(M.validCompetition));
-  assert.ok(seeds.every(c => c.is_fixture === true));
+  assert.ok(seeds.filter(c => c.id !== 'kiroween-2026').every(c => c.is_fixture === true));
   const k = seeds.find(c => c.id === 'kiroween-2026');
   assert.equal(k.eligibility, 'verified');
   assert.match(k.evidence_url, /^https:/);
@@ -117,7 +117,28 @@ test('state round-trips; corrupted storage falls back to seeds', () => {
   assert.ok(M.loadState(storage).every(M.validCompetition));
 });
 
-test('kiroween fixture deadline is provisional but well-formed', () => {
+test('kiroween deadline is the absolute official date, not relative', () => {
   const k = M.seedCompetitions(new Date('2026-12-04T12:00:00Z')).find(c => c.id === 'kiroween-2026');
-  assert.equal(k.deadline, '2026-12-05');
+  assert.equal(k.deadline, '2026-12-04');
+});
+
+test('v2: migrate, notes, status, submitted, archive, filter', () => {
+  const c = M.migrate(base({ id: 'm' }));
+  assert.equal(c.status, 'saved'); assert.equal(c.archived, false);
+  const list = [c];
+  M.setNotes(list, 'm', 'hello'); assert.equal(c.notes, 'hello');
+  assert.equal(M.setStatus(list, 'm', 'bogus'), false);
+  assert.equal(M.markSubmitted(list, 'm', '2026-12-04', 'javascript:alert(1)'), true);
+  assert.equal(c.status, 'submitted'); assert.equal(c.receipt_url, '');
+  M.setArchived(list, 'm', true); assert.equal(c.archived, true);
+  assert.equal(M.filterList(list, 'zzz').length, 0);
+  assert.equal(M.filterList(list, 'x').length, 1);
+});
+
+test('v2: v1 storage migrates and Kiroween has absolute deadline', () => {
+  const store = { getItem: (k) => k === 'prize-hunter-v1' ? JSON.stringify([base({ id: 'old' })]) : null };
+  const s = M.loadState(store);
+  assert.equal(s[0].id, 'old'); assert.equal(s[0].status, 'saved');
+  const k = M.seedCompetitions(new Date()).find(x => x.id === 'kiroween-2026');
+  assert.equal(k.deadline, '2026-12-04');
 });

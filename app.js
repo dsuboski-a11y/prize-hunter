@@ -11,10 +11,12 @@ function seedCompetitions(now) {
   function today() { return t.toISOString().slice(0, 10); }
   return [
     { id: 'kiroween-2026', name: 'Kiroween 2026', organizer: 'Kiro (AWS) + Devpost',
-      url: 'https://kiroween.devpost.com/', deadline: inDays(1),
+      url: 'https://kiroween.devpost.com/', deadline: '2026-12-04',
+      deadline_note: '2:00 PM Pacific (per official rules; re-check before submitting)',
+      summary: 'Build a NEW app with Kiro (specs, steering, hooks). Needs a public OSI-licensed repo with /.kiro, a working demo, a Kiro write-up and a public YouTube video under 3 minutes.',
       value_type: 'cash', value_amount: 100000, effort_hours: 6, rank: 1,
       eligibility: 'verified', evidence_url: 'https://kiroween.devpost.com/rules',
-      last_verified: today(), is_fixture: true,
+      last_verified: '2026-12-04', is_fixture: false,
       checklist: [
         { text: 'Verify new-project rule against official rules', done: true },
         { text: 'Public repo with /.kiro at root', done: true },
@@ -144,17 +146,64 @@ function confirmEntry(c, typed) {
 
 /* ============ Storage ============ */
 
+var STATUSES = ['saved', 'preparing', 'submitted'];
+
+/* Fill the v2 fields on older records (versioned migration). */
+function migrate(c) {
+  if (STATUSES.indexOf(c.status) < 0) c.status = 'saved';
+  if (typeof c.notes !== 'string') c.notes = '';
+  if (typeof c.submitted_at !== 'string') c.submitted_at = '';
+  if (typeof c.receipt_url !== 'string' || !/^https?:\/\//.test(c.receipt_url)) c.receipt_url = '';
+  if (typeof c.summary !== 'string') c.summary = '';
+  if (typeof c.deadline_note !== 'string') c.deadline_note = '';
+  c.archived = c.archived === true;
+  return c;
+}
+
+function setStatus(list, id, status) {
+  if (STATUSES.indexOf(status) < 0) return false;
+  var ok = false;
+  list.forEach(function (c) { if (c.id === id) { c.status = status; ok = true; } });
+  return ok;
+}
+function setNotes(list, id, text) {
+  list.forEach(function (c) { if (c.id === id) c.notes = String(text || '').slice(0, 2000); });
+}
+/* Local record only. Does NOT mean anything was entered anywhere. */
+function markSubmitted(list, id, dateStr, receiptUrl) {
+  var ok = false;
+  list.forEach(function (c) {
+    if (c.id !== id) return;
+    c.status = 'submitted';
+    c.submitted_at = /^\d{4}-\d{2}-\d{2}$/.test(dateStr || '') ? dateStr : '';
+    c.receipt_url = /^https?:\/\//.test(receiptUrl || '') ? receiptUrl : '';
+    ok = true;
+  });
+  return ok;
+}
+function setArchived(list, id, flag) {
+  var ok = false;
+  list.forEach(function (c) { if (c.id === id) { c.archived = !!flag; ok = true; } });
+  return ok;
+}
+function filterList(list, query, now) {
+  var q = String(query || '').trim().toLowerCase();
+  return list.filter(function (c) {
+    return !q || (c.name + ' ' + c.organizer + ' ' + c.summary).toLowerCase().indexOf(q) >= 0;
+  });
+}
+
 function loadState(storage) {
   try {
-    var raw = storage.getItem('prize-hunter-v1');
-    if (!raw) return seedCompetitions(new Date());
+    var raw = storage.getItem('prize-hunter-v2') || storage.getItem('prize-hunter-v1');
+    if (!raw) return seedCompetitions(new Date()).map(migrate);
     var arr = JSON.parse(raw);
-    if (!Array.isArray(arr) || !arr.every(validCompetition)) return seedCompetitions(new Date());
-    return arr;
-  } catch (e) { return seedCompetitions(new Date()); }
+    if (!Array.isArray(arr) || !arr.every(validCompetition)) return seedCompetitions(new Date()).map(migrate);
+    return arr.map(migrate);
+  } catch (e) { return seedCompetitions(new Date()).map(migrate); }
 }
 function saveState(storage, list) {
-  try { storage.setItem('prize-hunter-v1', JSON.stringify(list)); return true; }
+  try { storage.setItem('prize-hunter-v2', JSON.stringify(list)); return true; }
   catch (e) { return false; }
 }
 
@@ -164,7 +213,8 @@ var model = {
   deadlineStatus: deadlineStatus, formatValue: formatValue, countdownText: countdownText,
   moveRank: moveRank, addChecklistItem: addChecklistItem, toggleChecklistItem: toggleChecklistItem,
   removeChecklistItem: removeChecklistItem, requestEntry: requestEntry, confirmEntry: confirmEntry,
-  loadState: loadState, saveState: saveState
+  loadState: loadState, saveState: saveState, migrate: migrate, setStatus: setStatus,
+  setNotes: setNotes, markSubmitted: markSubmitted, setArchived: setArchived, filterList: filterList
 };
 
 if (typeof module !== 'undefined' && module.exports) { module.exports = model; }
@@ -193,28 +243,90 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined' && document
     return badges.join(' ');
   }
 
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (ch) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
+    });
+  }
+  function safeUrl(u) { return /^https?:\/\//.test(u) ? esc(u) : '#'; }
+
   function card(c, now) {
     var s = deadlineStatus(c, now);
     var done = c.checklist.filter(function (i) { return i.done; }).length;
     var el = document.createElement('article');
     el.className = 'comp ' + (s === 'closed' ? 'closed' : '');
     el.innerHTML =
-      '<header><h2>' + c.name + '</h2><p class="meta">' + c.organizer + '</p></header>' +
+      '<header><h2>' + esc(c.name) + '</h2><p class="meta">' + esc(c.organizer) + '</p></header>' +
+      (c.summary ? '<p>' + esc(c.summary) + '</p>' : '') +
       '<p class="countdown ' + (s === 'closing-today' ? 'hot' : '') + '">' + countdownText(c, now) + '</p>' +
       '<p>' + badge(c, now) + '</p>' +
       '<dl class="facts">' +
+      '<dt>Deadline</dt><dd>' + esc(c.deadline) + (c.deadline_note ? ' — ' + esc(c.deadline_note) : '') + '</dd>' +
       '<dt>Value</dt><dd>' + formatValue(c) + '</dd>' +
-      '<dt>My effort</dt><dd>' + c.effort_hours + ' h</dd>' +
+      '<dt>My effort</dt><dd>' + c.effort_hours + ' h (my estimate)</dd>' +
       '<dt>Rank</dt><dd>#' + c.rank + '</dd>' +
       '<dt>Eligibility</dt><dd>' + (c.eligibility === 'verified'
-        ? 'verified — <a href="' + c.evidence_url + '" target="_blank" rel="noopener">evidence</a>'
-        : 'unknown') + '</dd>' +
+        ? 'rules read — <a href="' + safeUrl(c.evidence_url) + '" target="_blank" rel="noopener">source</a>. Your own country/BC eligibility: confirm in the rules.'
+        : 'unknown — not verified') + '</dd>' +
+      '<dt>Last checked</dt><dd>' + esc(c.last_verified) + '</dd>' +
+      '<dt>Status</dt><dd>' + esc(c.status) + (c.submitted_at ? ' on ' + esc(c.submitted_at) : '') +
+        (c.receipt_url ? ' — <a href="' + safeUrl(c.receipt_url) + '" target="_blank" rel="noopener">receipt</a>' : '') + '</dd>' +
       '<dt>Checklist</dt><dd>' + done + '/' + c.checklist.length + ' done</dd>' +
       '</dl>' +
       '<div class="checklist"></div>' +
+      '<div class="notes"></div>' +
+      '<div class="state"></div>' +
       '<div class="controls"></div>' +
       '<div class="entry"></div>';
     return el;
+  }
+
+  function row(c, now) {
+    var s = deadlineStatus(c, now);
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'row' + (s === 'closed' ? ' closed' : '');
+    var done = c.checklist.filter(function (i) { return i.done; }).length;
+    b.textContent = c.name + ' | ' + countdownText(c, now) + ' | ' + formatValue(c) +
+      ' | eligibility ' + c.eligibility + ' | ' + c.status + ' | checklist ' + done + '/' + c.checklist.length +
+      (c.is_fixture ? ' | FIXTURE' : '');
+    b.onclick = function () { selectedId = c.id; render(); };
+    return b;
+  }
+
+  function renderNotes(container, c) {
+    container.innerHTML = '';
+    var lab = document.createElement('label');
+    lab.textContent = 'My notes (stored only in this browser)';
+    var ta = document.createElement('textarea');
+    ta.value = c.notes; ta.maxLength = 2000; ta.rows = 4;
+    ta.setAttribute('aria-label', 'Notes for ' + c.name);
+    ta.onchange = function () { setNotes(competitions, c.id, ta.value); persist(); };
+    container.append(lab, ta);
+  }
+
+  function renderState(container, c) {
+    container.innerHTML = '';
+    var sel = document.createElement('select');
+    sel.setAttribute('aria-label', 'Status');
+    STATUSES.forEach(function (s) {
+      var o = document.createElement('option'); o.value = s; o.textContent = s; o.selected = c.status === s;
+      sel.appendChild(o);
+    });
+    sel.onchange = function () { setStatus(competitions, c.id, sel.value); persist(); render(); };
+    var sub = document.createElement('button');
+    sub.textContent = 'Mark submitted (local record only)';
+    var rcpt = document.createElement('input');
+    rcpt.type = 'text'; rcpt.placeholder = 'Receipt URL (optional)';
+    rcpt.setAttribute('aria-label', 'Receipt URL');
+    sub.onclick = function () {
+      markSubmitted(competitions, c.id, new Date().toISOString().slice(0, 10), rcpt.value);
+      persist(); render();
+    };
+    var arch = document.createElement('button');
+    arch.textContent = c.archived ? 'Restore from archive' : 'Archive';
+    arch.onclick = function () { setArchived(competitions, c.id, !c.archived); persist(); selectedId = null; render(); };
+    container.append(sel, sub, rcpt, arch);
   }
 
   function renderChecklist(container, c) {
@@ -278,34 +390,53 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined' && document
   }
 
   var lastView = 'queue';
+  var selectedId = null;
+  var queryText = '';
   function render(view) {
-    if (view) lastView = view;
+    if (view) { lastView = view; selectedId = null; }
     var now = new Date();
     var host = $('list');
     host.innerHTML = '';
+    var sel = null;
+    competitions.forEach(function (c) { if (c.id === selectedId) sel = c; });
+
+    if (sel) {
+      var back = document.createElement('button');
+      back.type = 'button'; back.textContent = '← Back to list';
+      back.onclick = function () { selectedId = null; render(); };
+      host.appendChild(back);
+      var el = card(sel, now);
+      host.appendChild(el);
+      renderChecklist(el.querySelector('.checklist'), sel);
+      renderNotes(el.querySelector('.notes'), sel);
+      renderState(el.querySelector('.state'), sel);
+      renderControls(el.querySelector('.controls'), sel);
+      renderEntry(el.querySelector('.entry'), sel);
+      $('view-label').textContent = 'Details';
+      return;
+    }
+
     var list = lastView === 'queue' ? sortByDeadline(competitions) : sortByRank(competitions);
-    var openList = list.filter(function (c) { return deadlineStatus(c, now) !== 'closed'; });
-    var closedList = list.filter(function (c) { return deadlineStatus(c, now) === 'closed'; });
+    list = filterList(list, queryText, now);
+    var live = list.filter(function (c) { return !c.archived && deadlineStatus(c, now) !== 'closed'; });
+    var closedList = list.filter(function (c) { return !c.archived && deadlineStatus(c, now) === 'closed'; });
+    var archived = list.filter(function (c) { return c.archived; });
 
     function section(title, items) {
       if (!items.length) return;
       var h = document.createElement('h2');
       h.textContent = title;
       host.appendChild(h);
-      items.forEach(function (c) {
-        var el = card(c, now);
-        host.appendChild(el);
-        renderChecklist(el.querySelector('.checklist'), c);
-        renderControls(el.querySelector('.controls'), c);
-        renderEntry(el.querySelector('.entry'), c);
-      });
+      items.forEach(function (c) { host.appendChild(row(c, now)); });
     }
-    if (lastView === 'queue') {
-      section('Deadline queue', openList);
-      section('Closed', closedList);
-    } else {
-      section('My picks (ranked)', openList);
+    if (!list.length) {
+      var none = document.createElement('p');
+      none.textContent = 'No matches. Clear the search box.';
+      host.appendChild(none);
     }
+    section(lastView === 'queue' ? 'Deadline queue' : 'My picks (ranked)', live);
+    if (lastView === 'queue') section('Closed', closedList);
+    section('Archive', archived);
     $('view-label').textContent = lastView === 'queue'
       ? 'Sorted by deadline — time decides'
       : 'Sorted by your rank — you decide';
@@ -315,8 +446,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined' && document
     if (!$('list')) return;
     $('view-queue').onclick = function () { render('queue'); };
     $('view-picks').onclick = function () { render('picks'); };
+    if ($('search')) $('search').oninput = function () { queryText = $('search').value; selectedId = null; render(); };
     $('reset').onclick = function () {
-      competitions = seedCompetitions(new Date());
+      competitions = seedCompetitions(new Date()).map(migrate); selectedId = null;
       persist(); render();
     };
     render();

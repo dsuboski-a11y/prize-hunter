@@ -39,11 +39,22 @@
   .entry { margin-top: 8px; }
   .entry p { font-size: 14px; color: var(--dim); overflow-wrap: anywhere; }
   input[type=text], input[type=number] { font: inherit; padding: 8px; border: 1px solid var(--line); border-radius: 8px; }
+  button.row { display: block; width: 100%; text-align: left; margin: 8px 0; padding: 12px 14px; min-height: 44px; border-color: var(--line); background: var(--card); border-radius: 10px; font-size: 15px; }
+  button.row.closed { opacity: .65; }
+  button, input, select, textarea, a { min-height: 24px; }
+  button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible { outline: 3px solid #0b57d0; outline-offset: 2px; }
+  textarea, select { font: inherit; padding: 8px; border: 1px solid var(--ink); border-radius: 8px; width: 100%; max-width: 100%; margin: 4px 0; }
+  .notes, .state { margin-top: 10px; }
+  .state button, .state input { margin: 4px 6px 4px 0; }
+  .skip { position: absolute; left: -999px; } .skip:focus { left: 8px; top: 8px; background: #fff; padding: 8px; z-index: 9; }
+  #search { width: 100%; margin: 6px 0; }
+  @media (min-width: 900px) { body { max-width: 900px; } }
   footer { margin-top: 40px; color: var(--dim); font-size: 14px; }
   footer p { overflow-wrap: anywhere; }
   @media (max-width: 420px) { dl.facts { grid-template-columns: 92px 1fr; } body { padding: 14px 10px 40px; } }
 </style>
 
+<a class="skip" href="#list">Skip to competitions</a>
 <header class="top">
   <h1>Prize Hunter</h1>
   <p>Evidence-backed competition tracker · offline-first · no auto-submission. Built with <a href="https://kiro.dev" rel="noopener">Kiro</a> for <a href="https://kiroween.devpost.com/" rel="noopener">Kiroween 2026</a>.</p>
@@ -54,6 +65,7 @@
   <button id="view-picks" type="button">My picks</button>
   <button id="reset" type="button" class="small">Reset to seeds</button>
 </div>
+<input id="search" type="text" placeholder="Search name, organizer, summary" aria-label="Search competitions">
 <p id="view-label">Sorted by deadline — time decides</p>
 
 <main id="list" aria-live="polite"></main>
