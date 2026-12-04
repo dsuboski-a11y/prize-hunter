@@ -1,0 +1,4 @@
+# /.kiro is deliberately NEVER ignored — Kiroween judging requires it at repo root.
+.DS_Store
+Thumbs.db
+node_modules/
